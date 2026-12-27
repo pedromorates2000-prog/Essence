@@ -1,0 +1,60 @@
+
+name: Gerar APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Extrair Projeto Essência
+        run: unzip -q -o "Versão 1.0.5.zip" -d jogo
+
+      - name: Localizar projeto Android
+        run: |
+          ANDROID_DIR="$(find jogo -type d -name android -print -quit)"
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "Pasta android não encontrada no ZIP."
+            find jogo -maxdepth 4 -type d
+            exit 1
+          fi
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+
+      - name: Compilar APK
+        run: |
+          cd "$ANDROID_DIR"
+          gradle assembleDebug
+
+      - name: Localizar e publicar APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="$(find "$ANDROID_DIR/app/build/outputs/apk" -type f -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "APK não encontrado após a compilação."
+            exit 1
+          fi
+          cp "$APK" Essencia.apk
+          gh release create "apk-${{ github.run_number }}" Essencia.apk \
+            --title "Projeto Essência - APK de teste" \
+            --notes "Versão de teste gerada automaticamente."
