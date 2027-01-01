@@ -1,0 +1,73 @@
+name: Gerar APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o projeto
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Juntar e verificar as três partes de Essência
+        shell: bash
+        run: |
+          set -euo pipefail
+          partes=(Essencia.zip.part00 Essencia.zip.part01 Essencia.zip.part02)
+          for parte in "${partes[@]}"; do
+            if [[ ! -s "$parte" ]]; then
+              echo "::error::Falta o arquivo $parte na raiz do repositório. Confira o nome."
+              exit 1
+            fi
+          done
+          arquivo="$RUNNER_TEMP/Versão 1.0.5.zip"
+          cat "${partes[@]}" > "$arquivo"
+          if ! unzip -tq "$arquivo"; then
+            echo "::error::Confira se as três partes estão completas e são da mesma versão."
+            exit 1
+          fi
+          destino="$RUNNER_TEMP/jogo"
+          unzip -q "$arquivo" -d "$destino"
+          mapfile -t projetos < <(find "$destino" -type f -path '*/android/settings.gradle' -print)
+          if [[ "${#projetos[@]}" -ne 1 ]]; then
+            echo "::error::O ZIP precisa conter um único projeto Android do Essência."
+            exit 1
+          fi
+          echo "ANDROID_DIR=$(dirname "${projetos[0]}")" >> "$GITHUB_ENV"
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar ferramentas de compilação
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Compilar o APK de teste
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$ANDROID_DIR" assembleDebug
+          cp "$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk" Essencia.apk
+
+      - name: Disponibilizar o APK no resultado desta execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: Essencia-APK
+          path: Essencia.apk
+          if-no-files-found: error
